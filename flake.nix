@@ -43,7 +43,18 @@
 
             installPhase = ''
               mkdir -p $out/Applications/polyptych.app/Contents/MacOS
-              cp .build/arm64-apple-macosx/release/polyptych \
+              # SwiftPM's output directory is not stable across toolchains.
+              # A local `nix develop` build lands in
+              # .build/arm64-apple-macosx/release/; the sandboxed build on
+              # nixpkgs 26.11 lands in .build/out/Products/Release/ (an
+              # Xcode-style layout — note the capital R). Locate the binary
+              # instead of hardcoding either path. The sandbox never contains a
+              # pre-existing .build (it is gitignored and src = self), so
+              # exactly one match exists.
+              BIN="$(find .build -type f -name polyptych | head -n 1)"
+              echo "installPhase: using $BIN"
+              test -n "$BIN"
+              cp "$BIN" \
                 $out/Applications/polyptych.app/Contents/MacOS/polyptych
               cp ${./Sources/polyptych/Info.plist} \
                 $out/Applications/polyptych.app/Contents/Info.plist

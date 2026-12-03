@@ -1,1 +1,1 @@
-let polyptychVersion = "0.11.4"
+let polyptychVersion = "0.11.5"
