@@ -1,6 +1,7 @@
 (() => {
   const BAR_ID = "polyptych-progress-bar";
   const TOAST_ID = "polyptych-toast";
+  const BUTTON_CLASS = "polyptych-button";
 
   function getVideoUrl() {
     const url = new URL(location.href);
@@ -105,40 +106,49 @@
     }
   }
 
-  // ---- Hook fullscreen button ----
+  // ---- Button ----
 
-  let hooked = false;
+  function injectButton() {
+    if (document.querySelector("." + BUTTON_CLASS)) return;
 
-  function setupHooks() {
-    if (hooked) return;
-    // Intercept fullscreen button (capture phase to fire before YouTube's handler)
-    const fsBtn = document.querySelector(".ytp-fullscreen-button");
-    if (!fsBtn) return;
+    const rightControls = document.querySelector(".ytp-right-controls");
+    if (!rightControls) return;
 
-    fsBtn.addEventListener("click", (e) => {
-      if (e.ctrlKey || e.metaKey) return; // allow Cmd+click for real fullscreen
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "ytp-button " + BUTTON_CLASS;
+    btn.title = "Play on all monitors with polyptych";
+    btn.setAttribute("aria-label", "Play on all monitors with polyptych");
+    btn.innerHTML = `
+      <svg width="20" height="20" viewBox="0 0 20 20" fill="none">
+        <rect x="1" y="3" width="6" height="14" rx="1" fill="currentColor"/>
+        <rect x="7" y="1" width="6" height="18" rx="1" fill="currentColor"/>
+        <rect x="13" y="3" width="6" height="14" rx="1" fill="currentColor"/>
+      </svg>`;
+
+    btn.addEventListener("click", (e) => {
       e.preventDefault();
       e.stopPropagation();
       launchPolyptych();
-    }, true);
+    });
 
-    // Intercept F key (YouTube uses it for fullscreen)
-    document.addEventListener("keydown", (e) => {
-      if (e.key === "f" && !e.ctrlKey && !e.metaKey && !e.altKey) {
-        const active = document.activeElement;
-        if (active && (active.tagName === "INPUT" || active.tagName === "TEXTAREA")) return;
-        e.preventDefault();
-        e.stopPropagation();
-        launchPolyptych();
-      }
-    }, true);
+    // Keep the separate button immediately to the left of fullscreen.
+    const fsBtn = rightControls.querySelector(".ytp-fullscreen-button");
+    if (fsBtn) {
+      fsBtn.insertAdjacentElement("beforebegin", btn);
+    } else {
+      rightControls.prepend(btn);
+    }
+  }
 
-    // Listen for status updates from background
-    console.log("polyptych: registering onMessage listener");
+  // ---- Status updates ----
+
+  let listenerRegistered = false;
+
+  function registerStatusListener() {
+    if (listenerRegistered) return;
     chrome.runtime.onMessage.addListener((msg) => {
-      console.log("polyptych: content got ANY message:", JSON.stringify(msg));
       if (msg.type === "status") {
-        console.log("polyptych: content got status:", msg.status);
         const parts = (msg.status || "").split("|");
         const state = parts[0] || "";
         const pct = parseInt(parts[1], 10) || 0;
@@ -160,10 +170,10 @@
         }
       }
     });
-
-    hooked = true;
+    listenerRegistered = true;
   }
 
-  setupHooks();
-  new MutationObserver(() => setupHooks()).observe(document.body, { childList: true, subtree: true });
+  injectButton();
+  registerStatusListener();
+  new MutationObserver(() => injectButton()).observe(document.body, { childList: true, subtree: true });
 })();

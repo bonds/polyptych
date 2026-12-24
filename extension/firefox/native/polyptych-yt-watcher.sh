@@ -6,18 +6,58 @@ export PATH="@runtime_path@:/run/current-system/sw/bin:/usr/bin:/bin:/usr/sbin:/
 
 REQUEST="/tmp/polyptych-yt-request"
 STATUS="/tmp/polyptych-yt-status"
+RESOLVE_STDOUT="/tmp/polyptych-yt-resolve-stdout.txt"
+RESOLVE_STDERR="/tmp/polyptych-yt-resolve-stderr.txt"
 YTDL_DIR="/tmp/polyptych-downloads"
 POLYPTYCH="@polyptych_bin@"
 if [ "${POLYPTYCH:0:1}" = "@" ]; then
     POLYPTYCH="/run/current-system/sw/bin/polyptych"
 fi
 
+ZEN_DIR="$HOME/Library/Application Support/zen"
+
+# Pick the active Zen profile from profiles.ini instead of guessing with a glob:
+# stale profile directories (and their old cookies) make yt-dlp fail.
+ZEN_PROFILE=""
+if [ -f "$ZEN_DIR/profiles.ini" ]; then
+    ZEN_PROFILE_PATH=$(awk -F= '
+        /^\[/ {
+            if (in_profile && is_default && path != "") { print path; found=1; exit }
+            in_profile = ($0 ~ /^\[Profile[0-9]+\]/)
+            is_default = 0
+            path = ""
+            next
+        }
+        in_profile && $1 == "Default" && $2 == "1" { is_default = 1 }
+        in_profile && $1 == "Path" { path = substr($0, index($0, "=") + 1) }
+        END {
+            if (!found && in_profile && is_default && path != "") print path
+        }
+    ' "$ZEN_DIR/profiles.ini")
+    if [ -n "$ZEN_PROFILE_PATH" ]; then
+        case "$ZEN_PROFILE_PATH" in
+            /*) ZEN_PROFILE="$ZEN_PROFILE_PATH" ;;
+            *) ZEN_PROFILE="$ZEN_DIR/$ZEN_PROFILE_PATH" ;;
+        esac
+    fi
+fi
+
+# Fallback: newest cookies database if profiles.ini is missing or has no default.
+if [ -z "$ZEN_PROFILE" ] || [ ! -f "$ZEN_PROFILE/cookies.sqlite" ]; then
+    newest_cookies=$(ls -t "$ZEN_DIR/Profiles/"*/cookies.sqlite 2>/dev/null | head -1)
+    if [ -n "$newest_cookies" ]; then
+        ZEN_PROFILE=$(dirname "$newest_cookies")
+    else
+        ZEN_PROFILE=""
+    fi
+fi
+
 YTDL_OPTS=()
-ZEN_PROFILE=$(ls -d "$HOME/Library/Application Support/zen/Profiles/"*.Default\ \(release\) 2>/dev/null | head -1)
 if [ -n "$ZEN_PROFILE" ]; then
     YTDL_OPTS=("--cookies-from-browser" "firefox:$ZEN_PROFILE")
 fi
-YTDL_OPTS+=("--extractor-args" "youtube:player_client=web_safari")
+# Don't force a single YouTube player client: web_safari now returns no formats
+# for some videos (SABR-only), while yt-dlp's default client selection works.
 
 
 mkdir -p "$YTDL_DIR"
@@ -25,6 +65,21 @@ echo "idle|0|" > "$STATUS"
 
 write_status() {
     echo "$1" > "$STATUS"
+}
+
+log_resolve_failure() {
+    local failed_url="$1"
+    local exit_code="$2"
+    {
+        echo "=== $(date) ==="
+        echo "Resolve failed for: $failed_url"
+        echo "Profile: ${ZEN_PROFILE:-none}"
+        echo "yt-dlp exit: $exit_code"
+        echo "--- stdout ---"
+        cat "$RESOLVE_STDOUT" 2>/dev/null
+        echo "--- stderr ---"
+        cat "$RESOLVE_STDERR" 2>/dev/null
+    } >> /tmp/polyptych-watcher-debug.log
 }
 
 # Open a file with polyptych and bring the app to the foreground
@@ -49,13 +104,23 @@ while true; do
         write_status "requesting|10|Resolving video…"
 
         # Resolve video ID from the URL or search query
-        video_id=$(yt-dlp "${YTDL_OPTS[@]}" --default-search ytsearch \
+        yt-dlp "${YTDL_OPTS[@]}" --default-search ytsearch \
             --print id \
             --no-warnings \
-            "$url" 2>/dev/null | tail -1)
+            "$url" > "$RESOLVE_STDOUT" 2> "$RESOLVE_STDERR"
+        resolve_exit=$?
+        video_id=$(tail -n 1 "$RESOLVE_STDOUT" 2>/dev/null | tr -d '\r')
 
-        if [ -z "$video_id" ]; then
-            write_status "error|0|Could not resolve video"
+        if [ $resolve_exit -ne 0 ] || [ -z "$video_id" ]; then
+            log_resolve_failure "$url" "$resolve_exit"
+            error_line=$(grep -v '^[[:space:]]*$' "$RESOLVE_STDERR" 2>/dev/null | tail -n 1 | tr -d '\r')
+            error_line="${error_line//|/-}"
+            error_line="${error_line:0:180}"
+            if [ -n "$error_line" ]; then
+                write_status "error|0|Could not resolve video: $error_line"
+            else
+                write_status "error|0|Could not resolve video (yt-dlp exit $resolve_exit)"
+            fi
             sleep 2
             write_status "idle|0|"
             continue
