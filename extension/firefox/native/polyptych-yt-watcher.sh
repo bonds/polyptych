@@ -82,6 +82,59 @@ log_resolve_failure() {
     } >> /tmp/polyptych-watcher-debug.log
 }
 
+# Measure EBU R128 loudness for the two-pass loudnorm filter.
+# loudnorm runs single-threaded and a full 2-hour video takes ~6 minutes, so
+# long files are measured from five 60-second segments (10/30/50/70/90% of
+# the duration) instead. That takes ~15s and lands within ~0.5 LU of the full
+# measurement for typical YouTube audio.
+measure_loudness() {
+    local file="$1"
+    local duration
+    duration=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$file" 2>/dev/null | head -1)
+
+    if awk -v d="$duration" 'BEGIN { exit !(d > 300) }' 2>/dev/null; then
+        local offsets
+        offsets=$(awk -v d="$duration" 'BEGIN {
+            for (i = 1; i <= 5; i++) {
+                o = int(((2 * i - 1) / 10) * (d - 60));
+                if (o < 0) o = 0;
+                printf "%s%d", (i > 1 ? " " : ""), o;
+            }
+        }')
+        local -a ss
+        read -r -a ss <<< "$offsets"
+        ffmpeg -hide_banner -nostats \
+            -ss "${ss[0]}" -t 60 -i "$file" \
+            -ss "${ss[1]}" -t 60 -i "$file" \
+            -ss "${ss[2]}" -t 60 -i "$file" \
+            -ss "${ss[3]}" -t 60 -i "$file" \
+            -ss "${ss[4]}" -t 60 -i "$file" \
+            -filter_complex '[0:a][1:a][2:a][3:a][4:a]concat=n=5:v=0:a=1,loudnorm=I=-14:LRA=11:print_format=json' \
+            -vn -f null - 2>&1
+    else
+        ffmpeg -hide_banner -nostats -i "$file" \
+            -af 'loudnorm=I=-14:LRA=11:print_format=json' \
+            -vn -f null - 2>&1
+    fi | python3 -c "
+import sys, json
+text = sys.stdin.read()
+in_json = False
+buf = ''
+for line in text.split('\n'):
+    if '{' in line and not in_json:
+        in_json = True
+        buf = line[line.index('{'):]
+    elif in_json:
+        buf += '\n' + line
+        if '}' in line:
+            buf = buf.rstrip(',')
+            data = json.loads(buf)
+            result = {k: data[k] for k in ['input_i','input_lra','input_tp','input_thresh']}
+            print(json.dumps(result))
+            break
+"
+}
+
 # Open a file with polyptych and bring the app to the foreground
 open_file() {
     echo "=== $(date) ===" >> /tmp/polyptych-watcher-debug.log
@@ -219,25 +272,7 @@ while true; do
         loudness_cache="${dl_path%.*}.loudness.json"
         if [ ! -f "$loudness_cache" ]; then
             write_status "downloading|80|Measuring loudness…"
-            ffmpeg -i "$dl_path" -af "loudnorm=I=-14:LRA=11:print_format=json" \
-              -vn -f null - 2>&1 | python3 -c "
-import sys, json
-text = sys.stdin.read()
-in_json = False
-buf = ''
-for line in text.split('\n'):
-    if '{' in line and not in_json:
-        in_json = True
-        buf = line[line.index('{'):]
-    elif in_json:
-        buf += '\n' + line
-        if '}' in line:
-            buf = buf.rstrip(',')
-            data = json.loads(buf)
-            result = {k: data[k] for k in ['input_i','input_lra','input_tp','input_thresh']}
-            print(json.dumps(result))
-            break
-" > "$loudness_cache" 2>/dev/null &
+            measure_loudness "$dl_path" > "$loudness_cache" 2>/dev/null &
             MEASURE_PID=$!
             mpct=80
             while kill -0 $MEASURE_PID 2>/dev/null; do
