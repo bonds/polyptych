@@ -84,10 +84,7 @@ final class RelayAppDelegate: NSObject, NSApplicationDelegate {
     private var inputForwarder: InputForwarder?
     private var targetProcess: Process?
     private var focusTimer: DispatchSourceTimer?
-    private var cursorTimer: DispatchSourceTimer?
-    private var cursorHidden = false
-    private var lastPointerActivity = CACurrentMediaTime()
-    private var lastCursorLocation: CGPoint?
+    private var shimOverlayShown: Bool?
 
     init(config: RelayConfig, log: EventLog) {
         self.config = config
@@ -96,7 +93,7 @@ final class RelayAppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let target = config.isDstProfile ? "dst" : config.command.joined(separator: " ")
-        log.log("launch target=\(target) duration=\(config.effectiveDuration)s overlay=\(config.overlaySelection.rawValue) level=\(config.overlayLevel.rawValue) side1x=\(config.side1x) queueDepth=\(config.queueDepth) minFPS=\(config.minFPS) hideCursorAfter=\(config.hideCursorAfter)s out=\(config.outDir)")
+        log.log("launch target=\(target) duration=\(config.effectiveDuration)s overlay=\(config.overlaySelection.rawValue) level=\(config.overlayLevel.rawValue) side1x=\(config.side1x) queueDepth=\(config.queueDepth) minFPS=\(config.minFPS) out=\(config.outDir)")
         logScreens("initial")
         Task { await self.run() }
     }
@@ -212,6 +209,7 @@ final class RelayAppDelegate: NSObject, NSApplicationDelegate {
         }
 
         inputForwarder = InputForwarder(path: config.inputFIFOPath, log: log)
+        syncOverlayGate(reason: "initial")
         let virtualSize = virtualScreen.frame.size
         for screen in overlayScreens {
             let slice = sliceRect(for: screen, in: physicalUnion)
@@ -223,8 +221,6 @@ final class RelayAppDelegate: NSObject, NSApplicationDelegate {
                 initiallyVisible: false
             ) { [weak self] event in
                 self?.forwardPointer(event, from: screen, physicalUnion: physicalUnion, virtualSize: virtualSize)
-            } onActivity: { [weak self] in
-                self?.notePointerActivity()
             }
             overlays.append(overlay)
             log.log("overlay displayID=\(overlay.displayID) screen=\(DisplayInfo.describe(screen)) slice=\(slice)")
@@ -235,9 +231,6 @@ final class RelayAppDelegate: NSObject, NSApplicationDelegate {
         installScreenChangeObserver()
         startFocusTimer()
         updateTargetFocusVisibility(reason: "initial")
-        if config.hideCursorAfter > 0 {
-            startCursorTimer()
-        }
         lastScreenSignature = screenSignature()
 
         let captureWidth = max(CGDisplayPixelsWide(virtualID), 1)
@@ -653,8 +646,6 @@ final class RelayAppDelegate: NSObject, NSApplicationDelegate {
                 initiallyVisible: visible
             ) { [weak self] event in
                 self?.forwardPointer(event, from: screen, physicalUnion: physicalUnion, virtualSize: virtualSize)
-            } onActivity: { [weak self] in
-                self?.notePointerActivity()
             }
             overlays.append(overlay)
             log.log("overlay rebuilt displayID=\(overlay.displayID) screen=\(DisplayInfo.describe(screen)) slice=\(slice)")
@@ -741,80 +732,27 @@ final class RelayAppDelegate: NSObject, NSApplicationDelegate {
             for overlay in overlays {
                 overlay.show()
             }
-            resetCursorIdle(reason: "overlays shown")
             log.log("target focus: frontmost=\(frontName) pid=\(frontPID) onScreen=\(targetOnScreen) showing overlays reason=\(reason)")
         } else {
             for overlay in overlays {
                 overlay.hide()
             }
-            showCursor(reason: "overlays hidden")
             log.log("target focus: frontmost=\(frontName) pid=\(frontPID) onScreen=\(targetOnScreen) prompt=\(promptOnScreen) hiding overlays reason=\(reason)")
         }
+        syncOverlayGate(reason: reason)
     }
 
-    // MARK: - Cursor auto-hide
+    // MARK: - Shim overlay gate
 
-    private func startCursorTimer() {
-        guard cursorTimer == nil else { return }
-        let timer = DispatchSource.makeTimerSource(queue: .main)
-        timer.schedule(deadline: .now() + 0.2, repeating: 0.2)
-        timer.setEventHandler { [weak self] in
-            self?.tickCursor()
-        }
-        timer.resume()
-        cursorTimer = timer
-    }
-
-    private func stopCursorTimer() {
-        cursorTimer?.cancel()
-        cursorTimer = nil
-    }
-
-    private func notePointerActivity() {
-        lastPointerActivity = CACurrentMediaTime()
-        lastCursorLocation = NSEvent.mouseLocation
-        if overlaysShown {
-            showCursor(reason: "mouse activity")
-        }
-    }
-
-    private func resetCursorIdle(reason: String) {
-        lastPointerActivity = CACurrentMediaTime()
-        lastCursorLocation = NSEvent.mouseLocation
-        showCursor(reason: reason)
-    }
-
-    private func tickCursor() {
-        guard config.hideCursorAfter > 0, !finished else { return }
-        let now = CACurrentMediaTime()
-        let location = NSEvent.mouseLocation
-        if !overlaysShown {
-            showCursor(reason: "overlays hidden")
-            lastPointerActivity = now
-            lastCursorLocation = location
-            return
-        }
-        // Polling catches movement that lands on another window above the
-        // overlays (for example Spotlight); normal play also resets the timer
-        // immediately from the overlay's mouse handlers.
-        if lastCursorLocation == nil || location != lastCursorLocation! {
-            lastCursorLocation = location
-            lastPointerActivity = now
-            showCursor(reason: "mouse moved")
-        }
-        if !cursorHidden && now - lastPointerActivity >= config.hideCursorAfter {
-            guard let inputForwarder else { return }
-            inputForwarder.sendCursorHidden(true)
-            cursorHidden = true
-            log.log("cursor hide requested after \(config.hideCursorAfter)s idle")
-        }
-    }
-
-    private func showCursor(reason: String) {
-        guard cursorHidden else { return }
-        inputForwarder?.sendCursorHidden(false)
-        cursorHidden = false
-        log.log("cursor show requested reason=\(reason)")
+    /// Tell the DST shim whether the relay overlays are on screen. The shim
+    /// owns cursor auto-hide and only hides the cursor while overlays are
+    /// shown; when they are hidden it restores the cursor.
+    private func syncOverlayGate(reason: String) {
+        guard let inputForwarder else { return }
+        if let shimOverlayShown, shimOverlayShown == overlaysShown { return }
+        shimOverlayShown = overlaysShown
+        inputForwarder.sendOverlayVisibility(overlaysShown)
+        log.log("shim overlay gate shown=\(overlaysShown) reason=\(reason)")
     }
 
     // MARK: - Selection helpers
@@ -1077,8 +1015,8 @@ final class RelayAppDelegate: NSObject, NSApplicationDelegate {
         capture?.stop()
         capture = nil
         stopFocusTimer()
-        stopCursorTimer()
-        showCursor(reason: "finishing")
+        overlaysShown = false
+        syncOverlayGate(reason: "finishing")
 
         if config.snapshot && !overlays.isEmpty {
             Task { @MainActor in
@@ -1141,13 +1079,13 @@ final class RelayAppDelegate: NSObject, NSApplicationDelegate {
             stopTargetProcess()
         }
         stopFocusTimer()
-        stopCursorTimer()
+        overlaysShown = false
+        syncOverlayGate(reason: "teardown")
         screenChangeWorkItem?.cancel()
         screenChangeWorkItem = nil
         NotificationCenter.default.removeObserver(self, name: NSApplication.didChangeScreenParametersNotification, object: nil)
         NotificationCenter.default.removeObserver(self, name: displayReconfiguredNotification, object: nil)
         CGDisplayRemoveReconfigurationCallback(polyptychDisplayReconfigurationCallback, nil)
-        showCursor(reason: "teardown")
         capture?.stop()
         capture = nil
         for overlay in overlays {

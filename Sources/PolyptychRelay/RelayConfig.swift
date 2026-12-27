@@ -46,9 +46,6 @@ struct RelayConfig {
     /// Generic game profile: `polyptych game ... -- <command> [args...]`.
     var command: [String] = []
     var inputFIFOPath = "/tmp/polyptych-input.fifo"
-    /// Hide the physical mouse cursor after this many seconds without mouse
-    /// activity while overlays are shown. 0 disables.
-    var hideCursorAfter = 3.0
 
     /// 0 means "run until the launched game exits".
     var effectiveDuration: Double {
@@ -104,9 +101,6 @@ struct RelayConfig {
           --dst-arg <arg>           extra argument passed to DST (repeatable)
           --dst-vsync               keep DST's vsync (default: launch DST with -novsync)
           --input-fifo <path>       mouse input FIFO (default /tmp/polyptych-input.fifo)
-          --hide-cursor-after <s>   hide the mouse cursor after this many seconds
-                                    without mouse activity while overlays are shown
-                                    (default 3; 0 disables)
           --help
         """
     }
@@ -226,11 +220,6 @@ struct RelayConfig {
                     fputs("invalid --input-fifo\n", stderr); return nil
                 }
                 cfg.inputFIFOPath = v
-            case "--hide-cursor-after":
-                guard let v = nextValue(), let d = Double(v), d >= 0 else {
-                    fputs("invalid --hide-cursor-after\n", stderr); return nil
-                }
-                cfg.hideCursorAfter = d
             default:
                 fputs("unknown argument: \(arg)\n", stderr)
                 return nil

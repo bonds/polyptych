@@ -87,8 +87,8 @@ work normally.
 Without a command after `--`, polyptych uses its Don't Starve Together profile:
 it finds `dst-controller-wrapper` and the Steam install, launches the game with
 the relay environment and `-novsync`, and exits when the game quits. The
-wrapper/SDL shim supplies the DST-specific window, input, and cursor hooks; the
-relay itself is game-agnostic.
+wrapper/SDL shim supplies the DST-specific window, input, and idle cursor
+auto-hide hooks; the relay itself is game-agnostic.
 
 ```sh
 # Default DST profile (the wrapper is found on PATH or in the Nix profile)
@@ -110,8 +110,6 @@ Useful options (see `polyptych game --help` for the full list):
 - `--side-1x` / `--no-side-1x` — switch DisplayLink side displays to a 1x mode
   for the run (default on; restored on exit).
 - `--overlay-level floating` — default; keeps overlays below Spotlight.
-- `--hide-cursor-after <seconds>` — auto-hide the cursor after idle time while
-  the game is frontmost (default 3; 0 disables).
 - `--duration <seconds>` — auto-quit; 0 (default) waits for the game to exit.
 - `--out <dir>` — relay logs (`relay.log`, `shim.log`), default
   `~/Library/Logs/polyptych-relay`.
@@ -127,14 +125,19 @@ new store path may cause macOS to ask again.
 
 The Local Network prompt is triggered by DST's local server after launch, so it
 can appear mid-run. While a system permission dialog is on screen the relay
-hides its overlays and restores the cursor so the dialog can be answered.
+hides its overlays and tells the shim to restore the cursor so the dialog can be
+answered.
 
 The DST input/cursor bridge lives in the dotfiles `dst-controller-wrapper` and
 SDL shim. It reads the relay environment (`DST_SPAN_RELAY`,
-`DST_SPAN_DISPLAY`, `DST_SPAN_INPUT_FIFO`, `DST_SDL_RECONNECT_LOG`) and forwards
-mouse/cursor messages from the overlay FIFO into DST's foreground process. Other
-games can use the generic `-- <command>` profile, but only get click forwarding
-and cursor hiding if they implement the same bridge.
+`DST_SPAN_DISPLAY`, `DST_SPAN_INPUT_FIFO`, `DST_SDL_RECONNECT_LOG`), forwards
+mouse input from the overlay FIFO into DST's foreground process, and receives an
+overlay-visibility gate over the same FIFO. The shim owns idle cursor auto-hide
+(`DST_CURSOR_IDLE_MS`, default 3000 ms; `0` disables) for both plain borderless
+DST and the relay: it hides the pointer after mouse inactivity while DST is
+active and overlays are shown, and shows it again on mouse activity, focus loss,
+hidden overlays, or exit. Other games can use the generic `-- <command>` profile,
+but only get click forwarding if they implement the same bridge.
 
 ### Known limitations
 

@@ -3,7 +3,7 @@ import Foundation
 
 /// Fixed 32-byte message read by the SDL shim inside DST:
 ///   0..3   kind   (0 move, 1 button down, 2 button up, 3 drag,
-///                  4 hide cursor, 5 show cursor)
+///                  4 overlays shown, 5 overlays hidden)
 ///   4..7   button (NSEvent button number: 0 left, 1 right, 2 other)
 ///   8..11  clicks
 ///   12..15 reserved
@@ -15,8 +15,8 @@ struct SpanInputMessage {
         case down = 1
         case up = 2
         case drag = 3
-        case hideCursor = 4
-        case showCursor = 5
+        case overlaysShown = 4
+        case overlaysHidden = 5
     }
 
     let kind: Kind
@@ -90,12 +90,13 @@ final class InputForwarder {
         }
     }
 
-    /// Cursor hiding has to be requested from DST's process because macOS only
-    /// honours CGDisplayHideCursor from the foreground application, and DST
-    /// (not this accessory app) is frontmost while the overlays are shown.
-    func sendCursorHidden(_ hidden: Bool) {
+    /// Tell the shim whether the relay overlays are on screen. The shim owns
+    /// cursor auto-hide (CGDisplayHideCursor only works from DST's foreground
+    /// process); it hides the cursor while overlays are shown and shows it
+    /// again when they are hidden (Cmd+Tab, Mission Control, system prompts).
+    func sendOverlayVisibility(_ shown: Bool) {
         send(SpanInputMessage(
-            kind: hidden ? .hideCursor : .showCursor,
+            kind: shown ? .overlaysShown : .overlaysHidden,
             button: 0,
             clicks: 0,
             x: 0,

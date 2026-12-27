@@ -20,7 +20,7 @@
         {
           default = pkgs.stdenv.mkDerivation {
             pname = "polyptych";
-            version = "0.12.0";
+            version = "0.13.0";
             src = self;
 
           nativeBuildInputs = [ pkgs.makeWrapper ];

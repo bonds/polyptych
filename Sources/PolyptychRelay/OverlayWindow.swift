@@ -32,9 +32,6 @@ struct OverlayPointerEvent {
 /// behind the overlay) and forwards it to DST through the input forwarder.
 final class OverlayClickView: NSView {
     var onPointer: ((OverlayPointerEvent) -> Void)?
-    /// Called for any mouse activity, including wheel events that are not
-    /// forwarded to DST, so the idle-cursor timer can be reset.
-    var onActivity: (() -> Void)?
     private var pointerTrackingArea: NSTrackingArea?
 
     override var acceptsFirstResponder: Bool { false }
@@ -56,7 +53,6 @@ final class OverlayClickView: NSView {
     }
 
     private func emit(_ kind: OverlayPointerEvent.Kind, _ event: NSEvent, button: Int? = nil) {
-        onActivity?()
         let location = convert(event.locationInWindow, from: nil)
         let clicks = (kind == .move) ? 0 : max(1, Int(event.clickCount))
         onPointer?(OverlayPointerEvent(
@@ -76,7 +72,9 @@ final class OverlayClickView: NSView {
     override func otherMouseDown(with event: NSEvent) { emit(.down, event, button: 2) }
     override func otherMouseUp(with event: NSEvent) { emit(.up, event, button: 2) }
     override func otherMouseDragged(with event: NSEvent) { emit(.drag, event, button: 2) }
-    override func scrollWheel(with event: NSEvent) { onActivity?() }
+    // Scroll wheel is not forwarded yet; consume it so it does not reach the
+    // desktop behind the overlay.
+    override func scrollWheel(with event: NSEvent) {}
     override func mouseMoved(with event: NSEvent) { emit(.move, event, button: 0) }
     override func mouseEntered(with event: NSEvent) { emit(.move, event, button: 0) }
 }
@@ -96,8 +94,7 @@ final class OverlayWindow: NSObject {
         log: EventLog,
         level: NSWindow.Level = .screenSaver,
         initiallyVisible: Bool = true,
-        onPointer: ((OverlayPointerEvent) -> Void)? = nil,
-        onActivity: (() -> Void)? = nil
+        onPointer: ((OverlayPointerEvent) -> Void)? = nil
     ) {
         self.screen = screen
         self.displayID = DisplayInfo.displayID(for: screen)
@@ -108,7 +105,6 @@ final class OverlayWindow: NSObject {
         let view = OverlayClickView(frame: NSRect(origin: .zero, size: frame.size))
         view.wantsLayer = true
         view.onPointer = onPointer
-        view.onActivity = onActivity
         self.view = view
 
         let window = NonActivatingOverlayPanel(
