@@ -31,4 +31,6 @@ than deleting it.
 - [2026-10-17 — `activateIgnoringOtherApps` is a no-op on macOS 14+](2026-10-17-macos-activation-menu-bar.md)
 - [2026-10-17 — Synchronous file I/O on a network mount freezes the UI](2026-10-17-smb-main-thread-io.md)
 - [2026-10-25 — A hardcoded /nix/store path in Package.swift breaks the app on GC](2026-10-25-nix-store-hardcoded-libmpv.md)
+- [2026-10-25 — 4K HDR10 costs far more to software-decode than 8-bit SDR](2026-10-25-4k-hdr10-sw-decode-cost.md)
+- [2026-12-03 — SwiftPM's build output directory depends on the toolchain](2026-12-03-swiftpm-build-dir-target-triple.md)
 - [2026-12-27 — Game relay needs a stable signed identity for Screen Recording](2026-12-27-game-relay-tcc-stable-signing.md)

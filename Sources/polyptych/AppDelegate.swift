@@ -148,8 +148,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Render at video-like resolution (1920x1080) instead of full union.
         // SW renderer processes 2MP instead of 6MP per frame — much faster.
         // GPU (CALayer) handles the final stretch to fill all displays.
-        let renderW = CInt(1920)
-        let renderH = CInt(1080)
+        // INVESTIGATION ONLY (tools/investigation/REPORT-4k60.md): allow the
+        // render target to be overridden from the environment so the 4K
+        // experiments can be run against the real app without a rebuild.
+        let envRenderW = ProcessInfo.processInfo.environment["POLYPTYCH_RENDER_W"]
+        let envRenderH = ProcessInfo.processInfo.environment["POLYPTYCH_RENDER_H"]
+        let renderW = CInt(envRenderW.flatMap(Int.init) ?? 1920)
+        let renderH = CInt(envRenderH.flatMap(Int.init) ?? 1080)
 
         let mpv = MPVController(unionWidth: renderW, unionHeight: renderH)
         self.mpvController = mpv
