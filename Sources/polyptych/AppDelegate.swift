@@ -1,5 +1,6 @@
 import AppKit
 import IOKit.pwr_mgt
+import PolyptychCore
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let mode: InputMode?

@@ -1,8 +1,9 @@
 # polyptych 
 paul-ip-tick | noun | a painting, typically an altarpiece, composed of multiple panels
 
-Polyptych is a fullscreen video player that spans across multiple displays.
-Compensates for DisplayLink USB adapter latency and monitor bezels.
+Polyptych is a fullscreen video player and game relay that spans across
+multiple displays. Compensates for DisplayLink USB adapter latency and monitor
+bezels.
 
 ## Requirements
 
@@ -51,17 +52,103 @@ cp .build/arm64-apple-macosx/release/polyptych polyptych.app/Contents/MacOS/
 Without `nix develop`, set it explicitly, e.g.
 `LIBMPV_DIR=$(nix build --print-out-paths 'nixpkgs#mpv')/lib swift build -c release`.
 
+To build a signed local app bundle at `.build/polyptych.app` (recommended for
+game mode so macOS TCC recognizes a stable identity), run:
+
+```bash
+./scripts/build-app.sh
+```
+
+It signs with `Apple Development: Scott Bonds (6ZGLS2ZS9U)` when available,
+or ad-hoc otherwise; override with `CODESIGN_IDENTITY`.
+
 ## Usage
 
 ```
 polyptych <file>                          # play local file
 polyptych <url>                           # play network stream
 polyptych --youtube <search terms>         # download + play YouTube 1080p
+polyptych game [options] [-- <cmd> ...]    # span a game across all displays
 ```
 
-Run `polyptych --help` for the full usage, options, and controls.
+Run `polyptych --help` for the video player usage, and `polyptych game --help`
+for the game-relay options.
 
 Configuration is stored in `~/.config/polyptych/config.json`.
+
+## Game mode
+
+`polyptych game` runs a temporary virtual display sized to the physical
+display union, captures it with ScreenCaptureKit, and presents one borderless,
+non-activating overlay slice per physical display. The game runs on the virtual
+display; Cmd+Tab, Mission Control, Spaces, Spotlight, and the Dock continue to
+work normally.
+
+Without a command after `--`, polyptych uses its Don't Starve Together profile:
+it finds `dst-controller-wrapper` and the Steam install, launches the game with
+the relay environment and `-novsync`, and exits when the game quits. The
+wrapper/SDL shim supplies the DST-specific window, input, and cursor hooks; the
+relay itself is game-agnostic.
+
+```sh
+# Default DST profile (the wrapper is found on PATH or in the Nix profile)
+polyptych game
+
+# Use a temporary DST config root instead of the real save/config directory
+polyptych game \
+  --dst-arg -persistent_storage_root --dst-arg /tmp/polyptych-dst-config
+
+# Any other game/launcher: pass the command after `--`
+polyptych game -- /path/to/game-wrapper --game-arg
+```
+
+Useful options (see `polyptych game --help` for the full list):
+
+- `--render-scale <f>` — virtual display size relative to the physical union.
+  Default `0.75` (2430×1440 for 3240×1920): full-resolution DST under Rosetta
+  only holds ~30fps, while 75% holds ~44–54fps. Use `1.0` for maximum sharpness.
+- `--side-1x` / `--no-side-1x` — switch DisplayLink side displays to a 1x mode
+  for the run (default on; restored on exit).
+- `--overlay-level floating` — default; keeps overlays below Spotlight.
+- `--hide-cursor-after <seconds>` — auto-hide the cursor after idle time while
+  the game is frontmost (default 3; 0 disables).
+- `--duration <seconds>` — auto-quit; 0 (default) waits for the game to exit.
+- `--out <dir>` — relay logs (`relay.log`, `shim.log`), default
+  `~/Library/Logs/polyptych-relay`.
+
+### Permissions
+
+Game mode needs **Screen Recording** (for the virtual-display capture) and, when
+launching a game with a local server such as DST, **Local Network** access for
+the `com.bonds.polyptych` app identity. Grant them once in System Settings →
+Privacy & Security. Because game mode depends on TCC recognizing the app, use a
+stably signed app bundle at a stable path; rebuilding an ad-hoc Nix bundle in a
+new store path may cause macOS to ask again.
+
+The Local Network prompt is triggered by DST's local server after launch, so it
+can appear mid-run. While a system permission dialog is on screen the relay
+hides its overlays and restores the cursor so the dialog can be answered.
+
+The DST input/cursor bridge lives in the dotfiles `dst-controller-wrapper` and
+SDL shim. It reads the relay environment (`DST_SPAN_RELAY`,
+`DST_SPAN_DISPLAY`, `DST_SPAN_INPUT_FIFO`, `DST_SDL_RECONNECT_LOG`) and forwards
+mouse/cursor messages from the overlay FIFO into DST's foreground process. Other
+games can use the generic `-- <command>` profile, but only get click forwarding
+and cursor hiding if they implement the same bridge.
+
+### Known limitations
+
+- Right-click is forwarded via Ctrl-click emulation; middle/other buttons and
+  scroll wheel are not forwarded yet.
+- DST caves worlds can rubber-band on macOS due to an upstream dedicated-server
+  bug (Klei tracker r52719), independent of the relay. Worlds without caves do
+  not hit it.
+- On some launches DST becomes frontmost a few seconds before its window joins
+  the virtual display's Space, so the menu bar can be briefly visible during
+  loading.
+- DisplayLink displays can re-enumerate mid-run; the relay detects the change
+  and rebuilds overlays, reapplies side 1x modes, and restores modes by display
+  identity on exit.
 
 ## Controls
 
@@ -94,6 +181,13 @@ Designed for 3 side-by-side portrait monitors. A portion of the video is
 cropped at each bezel gap (default 7.5% per side) so the image stays
 proportional across the physical gap between screens rather than appearing
 stretched.
+
+Game mode shares the same display layout and slice geometry, but uses a
+different presentation backend: a temporary `CGVirtualDisplay` holds the game
+window, ScreenCaptureKit captures it into IOSurfaces, and each overlay's CALayer
+shows its slice directly (no CPU copy). Overlays are non-activating panels that
+consume clicks and forward them through the input FIFO, and hide whenever the
+game is not frontmost or its window is not on the active Space.
 
 ## Firefox extension
 

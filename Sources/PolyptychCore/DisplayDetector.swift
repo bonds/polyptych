@@ -3,9 +3,8 @@ import CoreGraphics
 
 /// Detect display connection types by refresh rate.
 /// Native screens typically run at 120Hz, DisplayLink at 60Hz.
-enum DisplayDetector {
-
-    static func classifyDisplays() -> (native: [NSScreen], displayLink: [NSScreen]) {
+public enum DisplayDetector {
+    public static func classifyDisplays() -> (native: [NSScreen], displayLink: [NSScreen]) {
         var native: [NSScreen] = []
         var dl: [NSScreen] = []
 
@@ -19,8 +18,7 @@ enum DisplayDetector {
         return (native, dl)
     }
 
-    static func displayID(for screen: NSScreen) -> CGDirectDisplayID {
-        screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")]
-            as? CGDirectDisplayID ?? 0
+    public static func displayID(for screen: NSScreen) -> CGDirectDisplayID {
+        DisplayInfo.displayID(for: screen)
     }
 }

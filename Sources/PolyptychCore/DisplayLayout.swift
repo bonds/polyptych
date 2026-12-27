@@ -1,12 +1,15 @@
 import AppKit
 import CoreGraphics
 
-enum DisplayLayout {
-    static func selectedScreens() -> [NSScreen] {
+/// Shared multi-display geometry used by both the video player and the game
+/// relay. Coordinates are AppKit screen frames (bottom-left origin) unless
+/// noted otherwise.
+public enum DisplayLayout {
+    public static func selectedScreens() -> [NSScreen] {
         NSScreen.screens
     }
 
-    static func unionRect(of screens: [NSScreen]) -> NSRect {
+    public static func unionRect(of screens: [NSScreen]) -> NSRect {
         guard let first = screens.first else { return .zero }
         var union = first.frame
         for screen in screens.dropFirst() {
@@ -15,7 +18,7 @@ enum DisplayLayout {
         return union
     }
 
-    static func slices(for screens: [NSScreen], relativeTo rect: NSRect) -> [(screen: NSScreen, slice: NSRect)] {
+    public static func slices(for screens: [NSScreen], relativeTo rect: NSRect) -> [(screen: NSScreen, slice: NSRect)] {
         screens.map { screen in
             let slice = NSRect(
                 x: screen.frame.origin.x - rect.origin.x,
@@ -27,9 +30,8 @@ enum DisplayLayout {
         }
     }
 
-    static func isBuiltin(_ screen: NSScreen) -> Bool {
-        let id = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")]
-            as? CGDirectDisplayID ?? 0
+    public static func isBuiltin(_ screen: NSScreen) -> Bool {
+        let id = DisplayInfo.displayID(for: screen)
         return CGDisplayIsBuiltin(id) != 0
     }
 }

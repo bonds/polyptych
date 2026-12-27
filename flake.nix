@@ -1,5 +1,5 @@
 {
-  description = "Multi-monitor video player — spans fullscreen across all displays";
+  description = "Multi-monitor video player and game relay — spans fullscreen across all displays";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
@@ -20,7 +20,7 @@
         {
           default = pkgs.stdenv.mkDerivation {
             pname = "polyptych";
-            version = "0.11.5";
+            version = "0.12.0";
             src = self;
 
           nativeBuildInputs = [ pkgs.makeWrapper ];
@@ -106,7 +106,7 @@
             '';
 
             meta = with pkgs.lib; {
-              description = "Multi-monitor video player — spans across all displays";
+              description = "Multi-monitor video player and game relay — spans across all displays";
               homepage = "https://github.com/bonds/polyptych";
               maintainers = [ ];
               platforms = platforms.darwin;

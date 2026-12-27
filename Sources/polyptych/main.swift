@@ -1,5 +1,6 @@
 import AppKit
 import Darwin
+import PolyptychRelay
 
 var debugMode = false
 
@@ -7,6 +8,14 @@ var debugMode = false
 if isatty(STDERR_FILENO) == 0 {
     _ = "/tmp/polyptych.log".withCString { freopen($0, "a", stderr) }
     setvbuf(stderr, nil, _IONBF, 0)
+}
+
+// `polyptych game ...` runs the multi-display game relay instead of the
+// video player. `span` is kept as a shorthand alias.
+let rawArguments = Array(CommandLine.arguments.dropFirst())
+if let first = rawArguments.first, first == "game" || first == "span" {
+    runRelay(args: Array(rawArguments.dropFirst()))
+    exit(0)
 }
 
 enum InputMode {
@@ -44,6 +53,8 @@ func printUsage() {
     print(row("polyptych <url>", "Play a network stream (YouTube etc.)"))
     print(row("polyptych --youtube <search terms>", "Search YouTube, download 1080p, and play"))
     print(row("polyptych --no-cache --youtube <terms>", "Same, but ignore the download cache"))
+    print(row("polyptych game [options] [-- <cmd>]", "Span a game across all displays (relay)"))
+    print(row("polyptych game --help", "Show game-relay options"))
     print()
     print(heading("OPTIONS:"))
     print(row("-h, --help", "Show this help and exit"))

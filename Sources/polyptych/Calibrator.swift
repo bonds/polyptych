@@ -1,6 +1,7 @@
 import AppKit
 import CoreVideo
 import CoreFoundation
+import PolyptychCore
 
 /// Measures per-screen display latency via CVDisplayLink vsync timing.
 /// After collecting samples for a few seconds, computes audio & frame delays

@@ -23,10 +23,37 @@ let package = Package(
             name: "Clibmpv",
             path: "Dependencies/Clibmpv"
         ),
+        .target(
+            name: "PolyptychCore",
+            path: "Sources/PolyptychCore"
+        ),
+        .target(
+            name: "CVirtualDisplay",
+            path: "Sources/CVirtualDisplay",
+            publicHeadersPath: "include",
+            linkerSettings: [
+                .linkedFramework("Foundation"),
+                .linkedFramework("CoreGraphics"),
+            ]
+        ),
+        .target(
+            name: "PolyptychRelay",
+            dependencies: ["PolyptychCore", "CVirtualDisplay"],
+            path: "Sources/PolyptychRelay",
+            linkerSettings: [
+                .linkedFramework("AppKit"),
+                .linkedFramework("CoreGraphics"),
+                .linkedFramework("CoreMedia"),
+                .linkedFramework("CoreVideo"),
+                .linkedFramework("IOSurface"),
+                .linkedFramework("QuartzCore"),
+                .linkedFramework("ScreenCaptureKit"),
+            ]
+        ),
         .executableTarget(
             name: "polyptych",
-            dependencies: ["Clibmpv"],
+            dependencies: ["Clibmpv", "PolyptychCore", "PolyptychRelay"],
             linkerSettings: linkerSettings
-        )
+        ),
     ]
 )
